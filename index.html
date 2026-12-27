@@ -84,6 +84,29 @@ th{color:var(--muted);font-size:.85rem}
 .empty{border:1px dashed #8c989d;border-radius:8px;padding:1.2rem;color:var(--muted);margin:1rem 0}
 .heard{font-size:.85rem;color:#aebbc0}
 .ear .pad kbd{display:none}
+.path{display:grid;grid-template-columns:minmax(0,17rem) minmax(0,1fr);gap:2.5rem;align-items:start}
+.lessons{display:grid;gap:.25rem}
+.lesson{border:0;background:none;text-align:left;border-radius:6px;padding:.4rem .7rem;display:flex;justify-content:space-between;gap:.6rem;align-items:baseline}
+.lesson:hover{background:var(--panel)}
+.lesson[aria-current=true]{background:var(--accent);color:#fff}
+.lesson small{white-space:nowrap;color:var(--muted)}
+.lesson[aria-current=true] small{color:#cbd4d7}
+.lesson .due{color:#8f4f00;font-weight:700}
+.lesson[aria-current=true] .due{color:#ffd08a}
+.seq{display:flex;flex-wrap:wrap;gap:.4rem;margin:.8rem 0}
+.seq span{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:.2rem .7rem;color:var(--muted)}
+.seq .done{background:#14705f;border-color:#14705f;color:#fff}
+.seq .cur{border:2px solid var(--ink);color:var(--ink);font-weight:700}
+.slots{display:flex;flex-wrap:wrap;gap:.5rem;margin:.8rem 0}
+.slot{width:4.6rem;text-align:center;border:1px dashed #8c989d;border-radius:8px;padding:.4rem 0;color:var(--muted)}
+.slot b{display:block;font-size:1.25rem;line-height:1.3}
+.slot.on{background:var(--c);color:#fff;border:1px solid transparent}
+.harm{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,29rem),1fr));gap:2.2rem 2.5rem}
+.ab{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin-bottom:.5rem}
+.ab .btn{margin-right:.3rem}
+.hc{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:.15rem .6rem;text-align:center;line-height:1.3}
+.hc small{display:block;color:var(--muted);font-size:.78rem}
+.hc.now{background:var(--ink);color:#fff}.hc.now small{color:#cbd4d7}
 .bar small{color:var(--muted)}
 .bar.now{background:var(--ink);color:#fff;border-color:var(--ink)}
 .bar.now small{color:#cbd4d7}
@@ -125,7 +148,8 @@ kbd{font:600 .72rem/1 ui-monospace,Consolas,monospace;border:1px solid currentCo
 .maplist kbd{font-size:.9rem;margin-right:.3rem;opacity:1}
 
 @media (max-width:900px){
-  .two,.lib{grid-template-columns:1fr}
+  .two,.lib,.path{grid-template-columns:1fr}
+  .path>section:first-child{order:2}
   .ctl{grid-template-columns:1fr}
   .settings{margin-left:0}
 }
@@ -195,7 +219,7 @@ const TYPES={
 };
 const DIA=['maj','min','min','maj','maj','min','dim'];
 const ROMAN=['I','II','III','IV','V','VI','VII'];
-const FUNC=['穩定・家','鋪陳','連接','過渡・鋪陳','張力・想回家','情緒轉折','張力'];
+const FUNC=['穩定・家','鋪陳・可代替 IV','穩定・可代替 I','鋪陳・離家','張力・想回家','穩定・帶憂鬱','張力・可代替 V'];
 const PROGS=[
   ['1–5–6–4',[1,5,6,4],'流行歌最常見的循環。從家出發，拉開張力，在 vi 轉個情緒，再由 IV 繞回來。'],
   ['4–5–3–6–2–5–1',[4,5,3,6,2,5,1,1],'華語與日系流行常用。從 IV 起步，一路推進，到最後才真正回家。'],
@@ -243,15 +267,15 @@ function detect(midis){
 const scaleNote=d=>spell(key(),d,NAT[d-1]);
 
 /* ========== 狀態 ========== */
-const S={tab:'learn',key:0,inst:'piano',sustain:false,mod:'',flip:false,inv:0,type:'maj',
+const S={tab:'path',path:{},lesson:0,key:0,inst:'piano',sustain:false,mod:'',flip:false,inv:0,type:'maj',
   start:1,count:3,prog:0,seven:false,arp:false,bpm:{prog:88,blues:104},
   blues:'basic',spice:'7',parts:{chord:true,bass:true,drum:true},
   custom:[],edit:true,smooth:false,click:false,countin:false,earMode:'quality',earLevel:0,stats:{}};
 const isCustom=()=>S.prog===PROGS.length;
 /* 設定存在這台電腦的瀏覽器裡；讀到壞資料就用預設值 */
 const STORE='chord-practice';
-function save(){try{const{key,inst,sustain,bpm,custom,smooth,click,countin,earMode,earLevel,stats}=S;
-  localStorage.setItem(STORE,JSON.stringify({key,inst,sustain,bpm,custom,smooth,click,countin,earMode,earLevel,stats,vol:+$('vol').value}))}catch(e){}}
+function save(){try{const{key,inst,sustain,bpm,custom,smooth,click,countin,earMode,earLevel,stats,path}=S;
+  localStorage.setItem(STORE,JSON.stringify({key,inst,sustain,bpm,custom,smooth,click,countin,earMode,earLevel,stats,path,vol:+$('vol').value}))}catch(e){}}
 function load(){
   let d;try{d=JSON.parse(localStorage.getItem(STORE))}catch(e){}
   if(!d||typeof d!=='object')return;
@@ -264,6 +288,7 @@ function load(){
   if(Object.hasOwn(EAR,d.earMode))S.earMode=d.earMode;
   if(int(d.earLevel,0,2))S.earLevel=d.earLevel;
   if(d.stats&&typeof d.stats==='object')for(const k in d.stats){const v=d.stats[k];if(Array.isArray(v)&&int(v[0],0,1e9)&&int(v[1],0,v[0]))S.stats[k]=[v[0],v[1]]}
+  if(d.path&&typeof d.path==='object')for(const l of LESSONS){const v=d.path[l.id];if(Array.isArray(v)&&int(v[0],0,GAPS.length-1)&&int(v[1],0,1e6))S.path[l.id]=[v[0],v[1]]}
   if(int(d.vol,0,100))$('vol').value=d.vol;
 }
 const key=()=>parseKey(KEYS[S.key]);
@@ -437,6 +462,7 @@ function hold(midis,vel){
 function clearSustain(){sustained.forEach(v=>v.off());sustained=[]}
 function noteDown(id,m,vel=1){
   noteUp(id);held.set(id,hold([m],vel));heldMidi.set(id,m);
+  if(G.list){targetNote(m);return}
   if(T.on||chordHold||seqOn||S.tab==='ear')return;
   const c=detect([...heldMidi.values()]);if(c)setCurrent(c);
 }
@@ -450,6 +476,7 @@ function chordDown(id,chord,padNo){
   if(padNo&&S.tab==='prog'&&isCustom()&&S.edit&&!T.on&&S.custom.length<16){
     S.custom.push({d:padNo,type:chord.type,inv:chord.inv});renderView();save();
   }
+  if(padNo&&S.tab==='path')targetPad(chord);
 }
 function chordUp(id){if(chordHold&&chordHold.id===id)chordHold.release()}
 function playOnce(chord,arp){sequence([chord],arp?2.4:1.7,arp)}
@@ -537,7 +564,7 @@ const bluesPcs=()=>[0,3,5,6,7,10].map(s=>(key().pc+s)%12);
 function paintKey(m){
   const e=keyEl[m];if(!e)return;
   const exact=current&&current.tones.find(t=>t.midi===m), same=current&&current.tones.find(t=>t.midi%12===m%12);
-  const on=lit.has(m),tone=exact||(on&&same);
+  const on=lit.has(m),tone=exact||((on||current&&current.any)&&same);
   e.className='key '+(IS_B[m%12]?'b':'w')+(on?' lit':'')+' r-'+(tone?tone.role:'out');
   e.innerHTML=(S.tab==='blues'&&bluesPcs().includes(m%12)?'<span class="scale"></span>':'')
     +(tone?`<span class="deg">${tone.label}</span>`:'')
@@ -568,13 +595,31 @@ function markBar(i,beat){
 function updatePlay(){const b=$('play');if(b)b.textContent=T.on?'■ 停止伴奏（空白鍵）':'▶ 開始播放（空白鍵）'}
 
 /* ========== 分頁 ========== */
-const TABS={learn:'和弦原理',lib:'和弦圖鑑',prog:'和弦進行',blues:'12 小節藍調',ear:'聽力練習'};
+const TABS={path:'學習路徑',learn:'和弦原理',lib:'和弦圖鑑',prog:'和弦進行',harm:'和聲進階',blues:'12 小節藍調',ear:'練習'};
 const seg=(act,val,cur,txt)=>`<button class="btn" data-act="${act}" data-v="${val}" aria-pressed="${String(cur)===String(val)}">${txt}</button>`;
 const tog=(k,txt)=>`<button class="btn" data-act="toggle" data-v="${k}" aria-pressed="${S[k]}">${txt}</button>`;
 const bpmRow=()=>`<label class="row"><span class="label">速度</span><input type="range" id="bpm" min="50" max="180" value="${S.bpm[S.tab]}"><span id="bpmv">${S.bpm[S.tab]} BPM</span></label>`;
 const barHtml=(i,sub)=>{const{d,chord}=barChord(i);return`<button class="bar" data-act="bar" data-v="${i}"><small>${sub(i,d)}</small><b>${chord.name}</b><small>${romanOf(d,chord.type)}</small><span class="beats"><i></i><i></i><i></i><i></i></span></button>`};
 
 const VIEWS={
+path(){
+  const l=LESSONS[S.lesson],n=LESSONS.filter(x=>S.path[x.id]).length,due=LESSONS.filter(isDue).length,t=G.list&&G.list[G.i],fin=G.list&&!t;
+  return`<div class="path"><section><h2>學習路徑</h2>
+    <p class="muted">完成 ${n} / ${LESSONS.length} 課${due?`，今天有 ${due} 課該複習`:''}。</p>
+    <div class="lessons">${LESSONS.map((x,i)=>`<button class="lesson" data-act="lesson" data-v="${i}" aria-current="${i===S.lesson}"><span>${i+1}. ${x.t}</span><small class="${isDue(x)?'due':''}">${isDue(x)?'該複習':S.path[x.id]?'✓ '+(S.path[x.id][1]-today())+' 天後':''}</small></button>`).join('')}</div></section>
+    <section><h2>${l.t}</h2>${l.why()}
+    <h3>換你彈</h3><p>${l.how()}</p>
+    <div class="seq">${G.list?G.list.map((x,i)=>`<span class="${i<G.i?'done':i===G.i?'cur':''}">${x.name}</span>`).join(''):''}</div>
+    ${t&&!l.pads?slotsHtml(t):''}
+    <p class="result" role="status">${fin?'<b>完成！</b>'+(G.miss?`中間有 ${G.miss} 次彈錯，過幾天再來一次會更穩。`:'一次都沒彈錯。')+` 系統會在 ${S.path[l.id][1]-today()} 天後提醒你複習。`:G.msg}</p>
+    <div class="row">${fin?(S.lesson<LESSONS.length-1?'<button class="btn primary" data-act="nextlesson">下一課</button>':'<button class="btn primary" data-act="topractice">去練習分頁挑戰</button>')+'<button class="btn" data-act="restart">再彈一次</button>'
+      :`<button class="btn" data-act="heartarget">先聽聲音（空白鍵）</button><button class="btn" data-act="hint" aria-pressed="${G.hint}">在琴鍵上提示</button>`}</div>
+    </section></div>`;
+},
+harm(){
+  return`<section><h2>用對照聽懂進階和聲</h2><p>每一組先聽 A 再聽 B，差別只有一兩個和弦。聽得出差別，再看說明。</p></section>
+    <div class="harm">${HARM.map((h,i)=>`<section><h3>${h.t}</h3>${['a','b'].map(k=>`<div class="ab"><button class="btn" data-act="harm" data-v="${i}${k}">▶ ${k.toUpperCase()}</button>${h[k].map((x,j)=>`<span class="hc" data-h="${i}${k}${j}">${rel(x).name}<small>${x[3]}</small></span>`).join('')}</div>`).join('')}<p>${h.why()}</p></section>`).join('')}</div>`;
+},
 learn(){
   const c=stackChord(),k=key().name;
   const tiles=Array.from({length:9},(_,i)=>{
@@ -640,25 +685,135 @@ blues(){
     <div class="maplist">${map.join('')}</div></section>`;
 },
 ear(){
-  const m=EAR[S.earMode],opts=m.levels[S.earLevel],q=E.q,done=q&&E.pick!=null;
+  const m=EAR[S.earMode],opts=m.levels[S.earLevel],q=E.q,done=q&&E.pick!=null,play=S.earMode==='play',t=play&&q&&(done?E.target:G.list[0]);
   let n=0,ok=0;const rows=opts.map(o=>{const[a,b]=S.stats[statKey(o)]||[0,0];n+=a;ok+=b;return`<tr><td>${m.label(o)}</td><td>${a?`${b} / ${a}`:'—'}</td><td>${a?Math.round(b/a*100)+'%':'—'}</td></tr>`}).join('');
   const res=!q?'先播放題目，再選答案。':!done?m.ask:E.pick===q.ans?`<b>答對了。</b>${m.why(q.ans)}`:`<b>答案是 ${m.label(q.ans)}。</b>${m.why(q.ans)} 按其他選項可以聽聽差別。`;
-  return`<section><h2>聽力練習</h2>
+  return`<section><h2>練習</h2>
+    <p class="muted">常答錯的選項會比較常出現。</p>
     <div class="row">${Object.keys(EAR).map(k=>seg('earmode',k,S.earMode,EAR[k].name)).join('')}
     <span class="label" style="margin-left:.8rem">難度</span>${['初級','中級','高級'].map((t,i)=>seg('earlevel',i,S.earLevel,t)).join('')}</div>
-    <div class="row transport"><button class="btn primary" data-act="earplay">▶ ${q?'再聽一次':'播放題目'}（空白鍵）</button>
+    <div class="row transport"><button class="btn primary" data-act="earplay">${play?(q?'▶ 聽這個和弦':'開始出題'):'▶ '+(q?'再聽一次':'播放題目')}（空白鍵）</button>
+    ${play&&q&&!done?`<button class="btn" data-act="hint" aria-pressed="${G.hint}">在琴鍵上提示</button>`:''}
     ${q&&S.earMode==='quality'?'<button class="btn" data-act="eararp">分解聽</button>':''}
     ${done?'<button class="btn primary" data-act="earnext">下一題（Enter）</button>':''}</div>
-    <div class="opts">${opts.map((o,i)=>`<button class="opt ${done?(o===q.ans?'right':o===E.pick?'wrong':''):''}" data-act="earpick" data-v="${i}"><b>${m.label(o)}</b><small><kbd>${i+1}</kbd> ${m.hint(o)}</small></button>`).join('')}</div>
-    <p class="result" role="status">${res}</p></section>
+    ${play?(q?`<p class="big" style="margin-top:.8rem">${t.name}</p><p class="muted">${m.label(q.ans)}</p>${slotsHtml(t,done)}`:''):`<div class="opts">${opts.map((o,i)=>`<button class="opt ${done?(o===q.ans?'right':o===E.pick?'wrong':''):''}" data-act="earpick" data-v="${i}"><b>${m.label(o)}</b><small><kbd>${i+1}</kbd> ${m.hint(o)}</small></button>`).join('')}</div>`}
+    <p class="result" role="status">${play?(!q?'看到和弦名稱，就在琴鍵上把組成音彈出來。可以一個一個按，不必同時按住。':done?(E.pick==='clean'?'<b>一次彈對！</b>':'<b>完成。</b>用過提示或彈錯過，這題不算答對。')+m.why(q.ans):G.msg):res}</p></section>
     <section><h3>答對率　${n?`${ok} / ${n}（${Math.round(ok/n*100)}%）`:'還沒有紀錄'}　連對 ${E.streak} 題</h3>
     <table style="max-width:28rem"><tr><th>選項</th><th>答對</th><th>比率</th></tr>${rows}</table>
     ${n?'<button class="btn" data-act="earreset">清除這一組的紀錄</button>':''}</section>`;
 }};
 
-/* ========== 聽力練習 ========== */
+/* ========== 彈奏目標：逐音收集，不必同時按住 ========== */
+const G={list:null,i:0,got:[],miss:0,hint:false,msg:'',onDone:null};
+const target=(chord,ordered=false)=>({chord,ordered,name:chord.name,tones:chord.tones.map(t=>({...t,pc:t.midi%12}))});
+function setTargets(list,onDone){Object.assign(G,{list,i:0,got:[],miss:0,hint:false,msg:'',onDone})}
+function slotsHtml(t,all){return`<div class="slots">${t.tones.map(x=>{const on=all||G.got.includes(x.pc);return`<div class="slot r-${x.role} ${on?'on':''}"><b>${on?x.name:'？'}</b>${x.label}</div>`}).join('')}</div>`}
+function showTarget(){
+  const t=G.list&&G.list[G.i];if(!t)return;
+  setCurrent(G.hint?{...t.chord,any:true}:{name:t.name,tones:[]});
+}
+function targetNote(m){
+  const t=G.list[G.i];if(!t)return;
+  const pc=m%12,x=t.tones.find(x=>x.pc===pc);
+  if(!x){G.miss++;G.msg=`${noteAt(pc)} 不在 ${t.name} 裡，再試試。`}
+  else if(t.ordered&&!G.got.length&&x!==t.tones[0]){G.miss++;G.msg=`先彈最低音 ${t.tones[0].name}。`}
+  else{if(!G.got.includes(pc))G.got.push(pc);G.msg=''}
+  if(G.got.length===t.tones.length)passTarget(t,true);else renderView();
+}
+function targetPad(chord){
+  const t=G.list&&G.list[G.i];if(!t)return;
+  if(!LESSONS[S.lesson].pads){G.msg='這一課請用琴鍵，把組成音一個一個彈出來。';renderView();return}
+  if(chord.root.pc===t.chord.root.pc&&chord.type===t.chord.type)passTarget(t,false);
+  else{G.miss++;G.msg=`你彈的是 ${chord.name}，這裡要 ${t.name}。`;renderView()}
+}
+function passTarget(t,byHand){
+  G.i++;G.got=[];G.msg='';
+  const end=G.i>=G.list.length;
+  if(end)G.onDone();else G.hint=false;
+  renderView();
+  if(byHand&&heldMidi.size<t.tones.length)playOnce(t.chord);else if(byHand)setCurrent(t.chord); // 分開彈的，最後合起來聽一次
+}
+const noteAt=pc=>([1,2,3,4,5,6,7].map(scaleNote).find(n=>n.pc===pc)||{name:KEYS[pc]}).name;
+function hearChord(c){stopAll();audio();seqOn=true;const t=ctx.currentTime+.03;c.tones.forEach(x=>voice(x.midi,t,.85).off(t+1.6))}
+
+/* ========== 學習路徑 ========== */
+const GAPS=[1,3,7,14,30,60]; // 複習間隔（天），每次準時複習就拉長
+const today=()=>{const d=new Date();return Math.round(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)};
+const isDue=l=>!!S.path[l.id]&&S.path[l.id][1]<=today();
+const deg=(d,type,inv=0)=>makeChord(scaleNote(d),type,inv), nm=(d,t,i)=>deg(d,t,i).name;
+const ivl=(d,semi)=>{const root=key(),tones=buildTones(root,[[1,0],[d,semi]]);return{root,type:null,inv:0,tones,name:tones.map(t=>t.name).join(' + ')}};
+const HAND='用滑鼠點琴鍵，或按琴鍵上標的英文字母。可以一個一個按，不必同時按住。';
+const LESSONS=[
+  {id:'third',t:'大三度與小三度',why:()=>'<p>和弦由三度疊成。大三度是 4 個半音，聽起來明亮；小三度是 3 個半音，聽起來憂鬱。從根音往右數琴鍵，黑鍵也要算。</p>',how:()=>HAND,
+    list:()=>[target(ivl(3,4)),target(ivl(3,3))]},
+  {id:'major',t:'大三和弦',why:()=>`<p>根音往上 4 個半音是三音，再往上 3 個半音是五音。記住 <b>4 + 3</b>，任何根音都能推出來。</p>`,how:()=>'先數一數再彈。'+HAND,
+    list:()=>[1,4,5].map(d=>target(deg(d,'maj')))},
+  {id:'minor',t:'小三和弦',why:()=>'<p>順序反過來，變成 <b>3 + 4</b>。和大三和弦相比，只有三音低了半音，根音和五音都一樣。</p>',how:()=>'第一個和弦和上一課只差一個音。'+HAND,
+    list:()=>[target(deg(1,'min')),target(deg(6,'min')),target(deg(2,'min'))]},
+  {id:'dia',t:'一個調裡的七個和弦',pads:true,why:()=>`<p>只用 ${key().name} 大調音階的音來疊，自然得到七個和弦：I、IV、V 是大三和弦，ii、iii、vi 是小三和弦，vii° 是減三和弦。不用分開背，它們是同一個音階的結果。</p>`,how:()=>'用數字鍵依序彈 1、4、5、1，再彈 1、5、6、4。注意聽 5 之後想回到 1 的感覺。',
+    list:()=>[1,4,5,1,1,5,6,4].map(d=>target(deg(d,DIA[d-1])))},
+  {id:'inv',t:'轉位：讓手少移動',why:()=>`<p>組成音不變，只換最低音。${nm(1,'maj')} 接 ${nm(4,'maj',2)} 時，${scaleNote(1).name} 留在原處，其他音只移動一小步，比整隻手跳過去順得多。</p>`,how:()=>'這一課要<b>先彈最低音</b>，斜線右邊就是它。'+HAND,
+    list:()=>[target(deg(1,'maj',1),true),target(deg(4,'maj',2),true),target(deg(5,'maj',1),true)]},
+  {id:'sus',t:'掛留與解決',pads:true,why:()=>`<p>把三音換成 4 音，和弦就失去明暗，懸在半空。4 音往下半音回到三音，就是「解決」。</p>`,how:()=>'按 <kbd>V</kbd> 打開 sus4，再按 <kbd>5</kbd>。接著再按一次 <kbd>V</kbd> 關掉，按 <kbd>5</kbd>，最後按 <kbd>1</kbd> 回家。',
+    list:()=>[target(deg(5,'sus4')),target(deg(5,'maj')),target(deg(1,'maj'))]},
+  {id:'seventh',t:'三種常用七和弦',why:()=>'<p>先彈三和弦，再加七音。<b>maj7</b> 的七音比根音低半音，<b>7</b> 和 <b>m7</b> 的七音比根音低全音。</p>',how:()=>HAND,
+    list:()=>[target(deg(1,'maj7')),target(deg(5,'7')),target(deg(6,'m7'))]},
+  {id:'tritone',t:'V7 為什麼想回家',why:()=>`<p>${nm(5,'7')} 的三音 ${scaleNote(7).name} 和七音 ${scaleNote(4).name} 相距三全音，很不穩定。${scaleNote(7).name} 往上半音到 ${scaleNote(1).name}，${scaleNote(4).name} 往下半音到 ${scaleNote(3).name}，正好落在 ${nm(1,'maj')} 裡。</p>`,how:()=>'先彈最不穩定的兩個音，再彈它們解決到的兩個音，最後彈完整的和弦。'+HAND,
+    list:()=>{ // 導音往上半音、四音往下半音，保持在同一個音區才聽得出解決
+      const lead=48+scaleNote(7).pc,two=(a,ma,b,mb)=>{const tones=[[a,ma],[b,mb]].map(([d,midi])=>({name:scaleNote(d).name,midi,label:d+' 音',deg:d,semi:0,role:{1:'root',3:'third',4:'seventh',7:'third'}[d]}));
+        return target({root:scaleNote(a),type:null,inv:0,tones,name:tones.map(x=>x.name).join(' + ')})};
+      return[two(7,lead,4,lead+6),two(1,lead+1,3,lead+5),target(deg(5,'7')),target(deg(1,'maj'))]}},
+  {id:'251',t:'2–5–1 進行',pads:true,why:()=>`<p>鋪陳、張力、解決，三個功能各一個和弦。根音每次往下五度，是爵士和許多流行歌的骨架。</p>`,how:()=>'按 <kbd>Z</kbd> 打開七和弦，依序按 <kbd>2</kbd> <kbd>5</kbd> <kbd>1</kbd>。',
+    list:()=>[target(deg(2,'m7')),target(deg(5,'7')),target(deg(1,'maj7'))]},
+  {id:'secdom',t:'副屬和弦：替任何和弦製造張力',why:()=>`<p>V7 想回 I，這個拉力可以借給別的和弦。想推向 ${nm(2,'min')}，就先彈它上方五度的屬七和弦 ${nm(6,'7')}；想推向 ${nm(5,'maj')}，就先彈 ${nm(2,'7')}。</p>`,how:()=>'兩組都是「屬七和弦 → 目標和弦」。'+HAND,
+    list:()=>[target(deg(6,'7')),target(deg(2,'min')),target(deg(2,'7')),target(deg(5,'maj'))]},
+  {id:'blues',t:'藍調的三個屬七和弦',why:()=>'<p>藍調把 I、IV、V 全部變成屬七和弦，張力不急著解決，反而成為味道。</p>',how:()=>'彈完就到「12 小節藍調」分頁，關掉和弦伴奏自己補上。'+HAND,
+    list:()=>[1,4,5].map(d=>target(deg(d,'7')))}
+];
+function startLesson(){
+  const l=LESSONS[S.lesson];
+  setTargets(l.list(),()=>{
+    const v=S.path[l.id],now=today();
+    if(!v)S.path[l.id]=[0,now+GAPS[0]];
+    else if(v[1]<=now){const k=Math.min(v[0]+1,GAPS.length-1);S.path[l.id]=[k,now+GAPS[k]]}
+    save();
+  });
+}
+function openLesson(i){stopAll();S.lesson=i;G.list=null;refresh()}
+function pickLesson(){ // 先複習到期的，再學新的
+  let i=LESSONS.findIndex(isDue);if(i<0)i=LESSONS.findIndex(l=>!S.path[l.id]);S.lesson=Math.max(0,i);
+}
+
+/* ========== 和聲進階：A/B 對照 ========== */
+// 每個和弦：[級數, 離主音半音數, 類型, 羅馬數字]
+const rel=([d,semi,type])=>makeChord(spell(key(),d,semi),type);
+const rn=(d,semi,type)=>`<b>${rel([d,semi,type]).name}</b>`;
+const I=[1,0,'maj','I'],II=[2,2,'min','ii'],IV_=[4,5,'maj','IV'],V=[5,7,'maj','V'],V7=[5,7,'7','V7'],VI=[6,9,'min','vi'];
+const HARM=[
+  {t:'回家與假裝回家',a:[I,IV_,V,I],b:[I,IV_,V,VI],why:()=>`A 的 V 回到 I，像句號，叫完全終止。B 改接 ${rn(6,9,'min')}，和 I 有兩個共同音，卻轉為憂鬱，叫假終止，適合讓歌再延續一段。`},
+  {t:'七音讓張力更強',a:[I,IV_,V,I],b:[I,IV_,V7,I],why:()=>`${rn(5,7,'7')} 比 ${rn(5,7,'maj')} 多了 ${scaleNote(4).name}，它和 ${scaleNote(7).name} 形成三全音，回到 I 的拉力更明顯。`},
+  {t:'同功能可以互換',a:[I,IV_,V,I],b:[I,II,V,I],why:()=>`${rn(2,2,'min')} 和 ${rn(4,5,'maj')} 有兩個共同音，都負責鋪陳。分成三組來記：穩定 I、iii、vi；鋪陳 ii、IV；張力 V、vii°。同組互換，方向不變，色彩不同。`},
+  {t:'掛留延後解決',a:[I,V,I],b:[I,[5,7,'sus4','Vsus4'],V,I],why:()=>`在 V 之前先用 ${rn(5,7,'sus4')} 把三音藏起來，聽的人會多等一下，解決時更滿足。`},
+  {t:'副屬和弦',a:[I,VI,II,V,I],b:[I,[6,9,'7','V7/ii'],II,V7,I],why:()=>`把 ${rn(6,9,'min')} 換成 ${rn(6,9,'7')}，它的三音 ${spell(key(),1,1).name} 不在調內，會往上半音推到 ${rn(2,2,'min')}。V7/ii 讀作「二級的五級」。`},
+  {t:'從小調借來的 iv',a:[I,IV_,I],b:[I,IV_,[4,5,'min','iv'],I],why:()=>`${rn(4,5,'maj')} 變成 ${rn(4,5,'min')}，三音從 ${spell(key(),6,9).name} 降到 ${spell(key(),6,8).name}，再降到 ${spell(key(),5,7).name}。這條半音下行就是抒情歌常見的揪心感。`},
+  {t:'搖滾常用的 ♭VII',a:[I,V,IV_,I],b:[I,[7,10,'maj','♭VII'],IV_,I],why:()=>`${rn(7,10,'maj')} 也是從小調借來的，沒有 V 的導音，所以回家的方式比較粗獷、不急迫。`},
+  {t:'小調裡的 V 要升三音',a:[[1,0,'min','i'],[4,5,'min','iv'],[5,7,'min','v'],[1,0,'min','i']],b:[[1,0,'min','i'],[4,5,'min','iv'],[5,7,'7','V7'],[1,0,'min','i']],why:()=>`自然小調的五級是 ${rn(5,7,'min')}，拉力不強。把三音升半音成為 ${rn(5,7,'7')}，就有了導音 ${scaleNote(7).name}，這正是和聲小調的由來。`},
+  {t:'三全音代理',a:[[2,2,'m7','ii7'],V7,[1,0,'maj7','Imaj7']],b:[[2,2,'m7','ii7'],[2,1,'7','♭II7'],[1,0,'maj7','Imaj7']],why:()=>`${rn(2,1,'7')} 和 ${rn(5,7,'7')} 的三音與七音是同一對音，只是角色對調，所以能互相代替。低音變成半音下行，是典型的爵士聲響。`}
+];
+function playHarm(v){
+  const i=+v[0],k=v[1],list=smoothList(HARM[i][k].map(x=>({chord:rel(x)}))),each=1.25;
+  stopAll();audio();seqOn=true;setCurrent(list[0].chord);const t0=ctx.currentTime+.05;
+  const mark=j=>document.querySelectorAll('.hc').forEach(e=>e.classList.toggle('now',e.dataset.h===v+j));
+  list.forEach(({chord},j)=>{const t=t0+j*each,d=j===list.length-1?2:each-.06;
+    at(t,()=>{setCurrent(chord);mark(j)});bass(36+chord.bassPc,t,d);chord.tones.forEach(n=>schedule(n.midi,t,d,.8))});
+  at(t0+list.length*each+.8,()=>mark(-1));
+}
+
+/* ========== 練習 ========== */
 const IV={1:[2,'小二度'],2:[2,'大二度'],3:[3,'小三度'],4:[3,'大三度'],5:[4,'純四度'],6:[5,'減五度（三全音）'],7:[5,'純五度'],10:[7,'小七度'],11:[7,'大七度'],12:[8,'純八度']};
 const EAR={
+  play:{name:'看名稱彈和弦',levels:[['maj','min'],['maj','min','dim','aug'],['7','maj7','m7','m7b5']],
+    label:t=>TYPES[t][1],hint:()=>'',why:t=>` ${TYPES[t][1]}的結構是 ${TYPES[t][3].map(x=>degLabel(...x)).join(' – ')}，相鄰兩音的半音數是 ${TYPES[t][3].slice(1).map((x,i)=>x[1]-TYPES[t][3][i][1]).join(' + ')}。`},
   quality:{name:'和弦性質',ask:'這是哪一種和弦？',levels:[['maj','min'],['maj','min','aug','dim'],['maj7','7','m7','m7b5','dim7']],
     label:t=>TYPES[t][1],hint:t=>TYPES[t][4].split('；')[0],why:t=>` 結構是 ${TYPES[t][3].map(x=>degLabel(...x)).join(' – ')}。`},
   interval:{name:'音程',ask:'兩個音相距多遠？',levels:[[3,4,7],[3,4,5,7,12],[1,3,4,6,7,10,11]],
@@ -666,11 +821,11 @@ const EAR={
   degree:{name:'和弦級數',ask:'先聽到的是 I 級（家），第二個和弦是幾級？',levels:[[1,4,5],[1,4,5,6],[1,2,3,4,5,6]],
     label:d=>romanOf(d,DIA[d-1])+' 級',hint:d=>FUNC[d-1],why:d=>` 在 ${key().name} 大調是 ${makeChord(scaleNote(d),DIA[d-1]).name}。`}
 };
-const E={q:null,pick:null,streak:0};
+const E={q:null,pick:null,streak:0,target:null};
 const statKey=o=>S.earMode+S.earLevel+':'+o;
 // 同一個題目換成另一個選項時的聲音，用來比較
 function earChord(o){
-  if(S.earMode==='quality')return makeChord(E.q.root,o);
+  if(S.earMode==='quality'||S.earMode==='play')return makeChord(E.q.root,o);
   if(S.earMode==='degree')return makeChord(scaleNote(o),DIA[o-1]);
   const root=E.q.root;return{root,type:null,inv:0,name:IV[o][1],tones:buildTones(root,[[1,0],[IV[o][0],o]])};
 }
@@ -685,31 +840,47 @@ function earPlay(o,show,arp){
 }
 function earNew(){
   const o=EAR[S.earMode].levels[S.earLevel],last=E.q;let q;
-  do q={ans:o[Math.random()*o.length|0],root:parseKey(KEYS[Math.random()*12|0])};
+  const roots=S.earMode==='play'&&S.earLevel===0?[0,2,4,5,7,9]:[0,1,2,3,4,5,6,7,8,9,10,11];
+  // 答對率越低，出現機會越高；沒練過的視為一半
+  const w=o.map(x=>{const[a,b]=S.stats[statKey(x)]||[0,0];return .4+3*(1-(b+1)/(a+2))}),sum=w.reduce((a,b)=>a+b);
+  const pick=()=>{let x=Math.random()*sum;return o[Math.max(0,w.findIndex(v=>(x-=v)<0))]};
+  do q={ans:pick(),root:parseKey(KEYS[roots[Math.random()*roots.length|0]])};
   while(last&&q.ans===last.ans&&(S.earMode==='degree'||q.root.pc===last.root.pc));
-  E.q=q;E.pick=null;renderView();earPlay(q.ans,false);
+  E.q=q;E.pick=null;
+  if(S.earMode==='play'){
+    stopAll();E.target=target(makeChord(q.root,q.ans));
+    setTargets([E.target],()=>{const ok=!G.miss&&!G.hint;E.pick=ok?'clean':'helped';score(q.ans,ok);G.list=null});
+    renderView();showTarget();return;
+  }
+  renderView();earPlay(q.ans,false);
 }
-const earAgain=arp=>E.q?earPlay(E.q.ans,E.pick!=null,arp):earNew();
+function score(ans,ok){const k=statKey(ans),[a,b]=S.stats[k]||[0,0];S.stats[k]=[a+1,b+ok];E.streak=ok?E.streak+1:0;save()}
+const earAgain=arp=>E.q&&S.earMode==='play'?(E.pick!=null?playOnce(E.target.chord):hearChord(E.target.chord)):E.q?earPlay(E.q.ans,E.pick!=null,arp):earNew();
 function earPick(i){
+  if(S.earMode==='play')return;
   const o=EAR[S.earMode].levels[S.earLevel][i];if(o==null)return;
   if(!E.q){earNew();return}
   if(E.pick==null){
-    E.pick=o;const ok=o===E.q.ans,k=statKey(E.q.ans),[a,b]=S.stats[k]||[0,0];
-    S.stats[k]=[a+1,b+ok];E.streak=ok?E.streak+1:0;save();renderView();earPlay(E.q.ans,true);
+    E.pick=o;score(E.q.ans,o===E.q.ans);renderView();earPlay(E.q.ans,true);
   }else earPlay(o,true);
 }
-function earReset(){stopAll();E.q=E.pick=null;E.streak=0}
+function earReset(){stopAll();G.list=null;E.q=E.pick=null;E.streak=0}
 function render(){
   $('nav').innerHTML=Object.keys(TABS).map(t=>`<button data-tab="${t}" ${t===S.tab?'aria-current="page"':''}>${TABS[t]}</button>`).join('');
   document.body.classList.toggle('ear',S.tab==='ear');
   renderView();$('key').value=S.key;renderPads();paintAll();save();
 }
 function renderView(){$('view').innerHTML=VIEWS[S.tab]();updatePlay()}
-function tabChord(){return S.tab==='learn'?stackChord():S.tab==='lib'?makeChord(key(),S.type,S.inv):barCount()?barChord(0).chord:makeChord(key(),'maj')}
-function refresh(play){render();if(T.on)return;if(S.tab==='ear'){E.q&&E.pick!=null?setCurrent(earChord(E.q.ans)):earBlank();return}const c=tabChord();play?playOnce(c):setCurrent(c)}
+function tabChord(){return S.tab==='path'||S.tab==='harm'?makeChord(key(),'maj'):S.tab==='learn'?stackChord():S.tab==='lib'?makeChord(key(),S.type,S.inv):barCount()?barChord(0).chord:makeChord(key(),'maj')}
+function refresh(play){
+  if(S.tab==='path'&&!G.list)startLesson();
+  render();if(T.on)return;
+  if(S.tab==='path'){showTarget();return}
+  if(S.tab==='ear'&&S.earMode==='play'){E.q?(E.pick!=null?setCurrent(E.target.chord):showTarget()):earBlank();return}
+  if(S.tab==='ear'){E.q&&E.pick!=null?setCurrent(earChord(E.q.ans)):earBlank();return}const c=tabChord();play?playOnce(c):setCurrent(c)}
 
 /* ========== 操作 ========== */
-function setKey(i){S.key=(i+12)%12;if(S.tab==='ear'&&S.earMode==='degree')earReset();refresh(S.tab==='lib')}
+function setKey(i){S.key=(i+12)%12;if(S.tab==='ear'&&S.earMode==='degree')earReset();if(S.tab==='path'){stopAll();G.list=null}refresh(S.tab==='lib')}
 function setInv(i){S.inv=(i+4)%4;if(S.tab==='lib'){S.inv=Math.min(S.inv,maxInv(S.type));refresh(true)}else renderPads()}
 function setMod(m){S.mod=S.mod===m?'':m;renderPads()}
 const ACT={
@@ -727,7 +898,9 @@ const ACT={
   earmode(v){earReset();S.earMode=v;refresh()}, earlevel(v){earReset();S.earLevel=+v;refresh()},
   earplay(){earAgain()}, eararp(){earAgain(true)}, earnext:earNew, earpick(v){earPick(+v)},
   earreset(){for(const o of EAR[S.earMode].levels[S.earLevel])delete S.stats[statKey(o)];E.streak=0;refresh()},
-  midi:connectMidi,
+  midi:connectMidi, harm:playHarm,
+  lesson(v){openLesson(+v)}, nextlesson(){openLesson(S.lesson+1)}, restart(){openLesson(S.lesson)}, topractice(){earReset();S.tab='ear';S.earMode='play';refresh()},
+  hint(){G.hint=!G.hint;renderView();showTarget()}, heartarget(){const t=G.list&&G.list[G.i];if(t)hearChord(t.chord);else playOnce(LESSONS[S.lesson].list().at(-1).chord)},
   bar(v){if(!T.on)playOnce(barChord(+v).chord);else{T.bar=+v;T.tick=0}},
   play:toggleTransport,
   blues(v){S.blues=v;refresh()}, spice(v){S.spice=v;refresh()}, part(v){S.parts[v]=!S.parts[v];refresh()}
@@ -735,7 +908,7 @@ const ACT={
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   const byKey=e.detail===0;
-  if(b.dataset.tab){earReset();S.tab=b.dataset.tab;refresh();document.querySelector('main').scrollTop=0}
+  if(b.dataset.tab){earReset();S.tab=b.dataset.tab;if(S.tab==='path')pickLesson();refresh();document.querySelector('main').scrollTop=0}
   else if(b.dataset.mod)setMod(b.dataset.mod);
   else if(b.dataset.pad){if(byKey)playOnce(padChord(+b.dataset.pad))}
   else if(b.dataset.act)ACT[b.dataset.act](b.dataset.v);
@@ -762,7 +935,7 @@ document.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey||e.target.matches('select,input'))return;
   const c=e.code,num=/^(?:Digit|Numpad)([1-7])$/.exec(c);
   if(c==='Space'){if(e.target.closest('button'))return;e.preventDefault();if(e.repeat)return;
-    if(S.tab==='prog'||S.tab==='blues')toggleTransport();else if(S.tab==='ear')earAgain();else playOnce(tabChord());return}
+    if(S.tab==='prog'||S.tab==='blues')toggleTransport();else if(S.tab==='ear')earAgain();else if(S.tab==='path')ACT.heartarget();else playOnce(tabChord());return}
   if(c==='Enter'&&S.tab==='ear'&&!e.target.closest('button')&&!e.repeat){if(!E.q||E.pick!=null)earNew();return}
   const arrow={ArrowUp:()=>setInv(S.tab==='lib'?Math.min(S.inv+1,maxInv(S.type)):S.inv+1),ArrowDown:()=>setInv(S.tab==='lib'?Math.max(S.inv-1,0):S.inv-1),ArrowLeft:()=>setKey(S.key-1),ArrowRight:()=>setKey(S.key+1)}[c];
   if(!arrow&&!num&&!(c in NOTEKEY)&&!(c in MODKEY)&&c!=='KeyN')return;
@@ -800,7 +973,7 @@ function onMidi([st,a,b]){
 }
 
 $('key').innerHTML=KEYS.map((k,i)=>`<option value="${i}">${k}</option>`).join('');
-load();$('inst').value=S.inst;$('sus').checked=S.sustain;
+load();pickLesson();$('inst').value=S.inst;$('sus').checked=S.sustain;
 buildPiano();refresh();
 addEventListener('pagehide',save);
 </script>
