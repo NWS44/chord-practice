@@ -72,6 +72,18 @@ th{color:var(--muted);font-size:.85rem}
 .bar b{display:block;font-size:1.3rem;line-height:1.3}
 .bar small{display:block;line-height:1.45}
 .transport{margin-top:.8rem}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.5rem;margin:1rem 0}
+.opt{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:.7rem .8rem;text-align:left}
+.opt:hover{border-color:var(--ink)}
+.opt b{display:block;font-size:1.1rem}
+.opt small{color:var(--muted)}
+.opt.right{background:#14705f;border-color:#14705f;color:#fff}
+.opt.wrong{background:#b3322a;border-color:#b3322a;color:#fff}
+.opt.right small,.opt.wrong small{color:#fff}
+.result{min-height:3.4em;margin:0}
+.empty{border:1px dashed #8c989d;border-radius:8px;padding:1.2rem;color:var(--muted);margin:1rem 0}
+.heard{font-size:.85rem;color:#aebbc0}
+.ear .pad kbd{display:none}
 .bar small{color:var(--muted)}
 .bar.now{background:var(--ink);color:#fff;border-color:var(--ink)}
 .bar.now small{color:#cbd4d7}
@@ -139,12 +151,13 @@ kbd{font:600 .72rem/1 ui-monospace,Consolas,monospace;border:1px solid currentCo
     <label>音色 <select id="inst"><option value="piano">鋼琴</option><option value="ep">電鋼琴</option><option value="organ">風琴</option></select></label>
     <label>音量 <input id="vol" type="range" min="0" max="100" value="70"></label>
     <label><input id="sus" type="checkbox"> 延音</label>
+    <button class="btn" id="midi" data-act="midi" hidden>連接 MIDI 鍵盤</button>
     <button class="btn" data-act="stop">■ 停止</button>
   </div>
 </header>
 <main><div class="wrap" id="view"></div></main>
 <section class="dock" aria-label="彈奏區"><div class="dock-in">
-  <div class="readout"><span class="name" id="cname"></span><span class="notes" id="cnotes"></span>
+  <div class="readout"><span class="name" id="cname"></span><span class="heard" id="heard"></span><span class="notes" id="cnotes"></span>
     <span class="legend"><span class="r-root">根音</span><span class="r-third">三音</span><span class="r-fifth">五音</span><span class="r-seventh">七音</span><span class="r-ext">延伸音</span><span class="r-out">和弦外音</span></span></div>
   <div class="ctl"><div class="pads" id="pads"></div><div class="mods" id="mods"></div></div>
   <div class="scroll"><div class="piano" id="piano"></div></div>
@@ -155,7 +168,7 @@ kbd{font:600 .72rem/1 ui-monospace,Consolas,monospace;border:1px solid currentCo
 /* ========== 樂理資料 ========== */
 const LETTERS='CDEFGAB', NAT=[0,2,4,5,7,9,11];
 const KEYS=['C','D♭','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
-const REF={1:0,2:2,3:4,4:5,5:7,6:9,7:11,9:14,11:17,13:21};
+const REF={1:0,2:2,3:4,4:5,5:7,6:9,7:11,8:12,9:14,11:17,13:21};
 // 新增和弦只要加一行：代號: [後綴, 中文名, 分組, [[級數,半音],...], 聽感]
 const TYPES={
   maj:['','大三和弦','三和弦',[[1,0],[3,4],[5,7]],'明亮、開朗'],
@@ -190,7 +203,7 @@ const PROGS=[
   ['1–6–4–5',[1,6,4,5],'五〇年代的經典進行，最後停在 V，自然推回開頭。'],
   ['2–5–1',[2,5,1,1],'爵士的基本句型：鋪陳、張力、解決。打開七和弦會更有味道。']
 ];
-const ROLE_OF=d=>d===1?'root':d<=4?'third':d===5?'fifth':d===7?'seventh':'ext';
+const ROLE_OF=d=>d===1||d===8?'root':d<=4?'third':d===5?'fifth':d===7?'seventh':'ext';
 const acc=n=>n>0?'♯'.repeat(n):'♭'.repeat(-n);
 function parseKey(s){const L=LETTERS.indexOf(s[0]);return{L,pc:(NAT[L]+(s[1]==='♯'?1:s[1]==='♭'?-1:0)+12)%12,name:s}}
 function spell(root,deg,semi){
@@ -202,7 +215,7 @@ function buildTones(root,formula){
   const base=48+root.pc;
   return formula.map(([deg,semi])=>({deg,semi,name:spell(root,deg,semi).name,label:degLabel(deg,semi),role:ROLE_OF(deg),midi:base+semi}));
 }
-const maxInv=type=>Math.min(3,TYPES[type][3].length-1);
+const maxInv=type=>TYPES[type][3].filter(x=>x[0]<=7).length-1; // 9、11、13 音不當轉位低音
 function makeChord(root,type,inv=0){
   let tones=buildTones(root,TYPES[type][3]);
   inv=Math.min(inv,maxInv(type));
@@ -212,12 +225,47 @@ function makeChord(root,type,inv=0){
   if(inv)name+='/'+tones[0].name;
   return{root,type,inv,tones,name};
 }
+// 從實際按下的音反推和弦；先試最低音當根音，再試其他音，最後才允許省略五音
+const DETECT=['maj','min','7','m7','maj7','sus4','sus2','aug','dim','m7b5','dim7','add9','madd9','9','maj9','m9','7s9','m11','13'];
+function detect(midis){
+  const ms=[...new Set(midis)].sort((a,b)=>a-b),pcs=[...new Set(ms.map(m=>m%12))];
+  if(pcs.length<3)return null;
+  for(const omit5 of[false,true])for(const pc of pcs)for(const type of DETECT){
+    const f=TYPES[type][3].filter(x=>!(omit5&&x[0]===5));
+    if(omit5&&f.length<3||f.length!==pcs.length||!f.every(x=>pcs.includes((pc+x[1])%12)))continue;
+    const root=[1,2,3,4,5,6,7].map(scaleNote).find(n=>n.pc===pc)||parseKey(KEYS[pc]);
+    const tones=ms.map(midi=>{const[deg,semi]=f.find(x=>(pc+x[1])%12===midi%12);
+      return{deg,semi,midi,name:spell(root,deg,semi).name,label:degLabel(deg,semi),role:ROLE_OF(deg)}});
+    return{root,type,inv:0,tones,heard:true,name:root.name+TYPES[type][0]+(tones[0].deg===1?'':'/'+tones[0].name)};
+  }
+  return null;
+}
 const scaleNote=d=>spell(key(),d,NAT[d-1]);
 
 /* ========== 狀態 ========== */
 const S={tab:'learn',key:0,inst:'piano',sustain:false,mod:'',flip:false,inv:0,type:'maj',
   start:1,count:3,prog:0,seven:false,arp:false,bpm:{prog:88,blues:104},
-  blues:'basic',spice:'7',parts:{chord:true,bass:true,drum:true}};
+  blues:'basic',spice:'7',parts:{chord:true,bass:true,drum:true},
+  custom:[],edit:true,smooth:false,click:false,countin:false,earMode:'quality',earLevel:0,stats:{}};
+const isCustom=()=>S.prog===PROGS.length;
+/* 設定存在這台電腦的瀏覽器裡；讀到壞資料就用預設值 */
+const STORE='chord-practice';
+function save(){try{const{key,inst,sustain,bpm,custom,smooth,click,countin,earMode,earLevel,stats}=S;
+  localStorage.setItem(STORE,JSON.stringify({key,inst,sustain,bpm,custom,smooth,click,countin,earMode,earLevel,stats,vol:+$('vol').value}))}catch(e){}}
+function load(){
+  let d;try{d=JSON.parse(localStorage.getItem(STORE))}catch(e){}
+  if(!d||typeof d!=='object')return;
+  const int=(v,lo,hi)=>Number.isInteger(v)&&v>=lo&&v<=hi;
+  if(int(d.key,0,11))S.key=d.key;
+  if(['piano','ep','organ'].includes(d.inst))S.inst=d.inst;
+  for(const k of['sustain','smooth','click','countin'])if(typeof d[k]==='boolean')S[k]=d[k];
+  for(const k of['prog','blues'])if(d.bpm&&int(d.bpm[k],50,180))S.bpm[k]=d.bpm[k];
+  if(Array.isArray(d.custom))S.custom=d.custom.filter(x=>x&&int(x.d,1,7)&&Object.hasOwn(TYPES,x.type)&&int(x.inv,0,3)).slice(0,16);
+  if(Object.hasOwn(EAR,d.earMode))S.earMode=d.earMode;
+  if(int(d.earLevel,0,2))S.earLevel=d.earLevel;
+  if(d.stats&&typeof d.stats==='object')for(const k in d.stats){const v=d.stats[k];if(Array.isArray(v)&&int(v[0],0,1e9)&&int(v[1],0,v[0]))S.stats[k]=[v[0],v[1]]}
+  if(int(d.vol,0,100))$('vol').value=d.vol;
+}
 const key=()=>parseKey(KEYS[S.key]);
 let current=null;
 const $=id=>document.getElementById(id);
@@ -248,10 +296,30 @@ function stackChord(){
   const tones=buildTones(root,semis);
   return{root,type:null,inv:0,tones,name:tones.map(t=>t.name).join(' + ')};
 }
-function progChord(i){
-  const d=PROGS[S.prog][1][i], q=DIA[d-1];
-  return{d,chord:makeChord(scaleNote(d),S.seven?(q==='min'?'m7':q==='dim'?'m7b5':d===5?'7':'maj7'):q)};
+function progList(){
+  if(isCustom())return S.custom.map(x=>({d:x.d,chord:makeChord(scaleNote(x.d),x.type,x.inv)}));
+  return PROGS[S.prog][1].map(d=>{const q=DIA[d-1];
+    return{d,chord:makeChord(scaleNote(d),S.seven?(q==='min'?'m7':q==='dim'?'m7b5':d===5?'7':'maj7'):q)}});
 }
+// 平滑連接：右手選離前一個和弦最近的轉位；貝斯仍彈原本的低音，所以和弦名稱不變
+function smoothList(list){
+  let prev=null;
+  return list.map(({d,chord})=>{
+    let best=chord.tones;
+    if(prev){
+      let cost=Infinity;const near=(m,arr)=>Math.min(...arr.map(x=>Math.abs(x-m)));
+      for(let i=0;i<=maxInv(chord.type);i++)for(const sh of[0,-12]){
+        const t=makeChord(chord.root,chord.type,i).tones.map(x=>({...x,midi:x.midi+sh})),ms=t.map(x=>x.midi);
+        if(ms[0]<LO)continue;
+        const c=ms.reduce((a,m)=>a+near(m,prev),0)+prev.reduce((a,m)=>a+near(m,ms),0);
+        if(c<cost){cost=c;best=t}
+      }
+    }
+    prev=best.map(x=>x.midi);
+    return{d,chord:{...chord,tones:best,bassPc:chord.tones[0].midi%12}};
+  });
+}
+function progChord(i){const l=progList();return(S.smooth?smoothList(l):l)[i]}
 function bluesChord(i){
   let d=[1,1,1,1,4,4,1,1,5,4,1,5][i];
   if(S.blues==='quick'&&i===1)d=4;
@@ -278,7 +346,7 @@ function audio(){
     const nd=noiseBuf.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
     // 風琴拉桿：16' 8' 5⅓' 4' 2⅔' 2'
     organWave=ctx.createPeriodicWave(new Float32Array(9),new Float32Array([0,.45,1,.35,.55,0,.2,0,.15]));
-    let m=48;const warm=()=>{if(m<=84){sample('piano',m++);setTimeout(warm,30)}};setTimeout(warm,400);
+    let m=48;const warm=()=>{if(m<=88){sample('piano',m++);setTimeout(warm,30)}};setTimeout(warm,400);
   }
   if(ctx.state!=='running')ctx.resume();
   return ctx;
@@ -359,21 +427,29 @@ function schedule(m,t,dur,vel){voice(m,t,vel).off(t+dur);at(t,()=>light(m,true))
 
 /* ========== 彈奏 ========== */
 const held=new Map(); // 鍵位 → 放開時要做的事
-let chordHold=null, sustained=[];
+let chordHold=null, sustained=[], pedal=false;
+const heldMidi=new Map(); // 正在按的單音，用來辨識和弦
 function hold(midis,vel){
   audio();const t=ctx.currentTime,vs=midis.map(m=>voice(m,t,vel));midis.forEach(m=>light(m,true));
   let done=false;
-  return()=>{if(done)return;done=true;midis.forEach(m=>light(m,false));S.sustain?sustained.push(...vs):vs.forEach(v=>v.off())};
+  return()=>{if(done)return;done=true;midis.forEach(m=>light(m,false));S.sustain||pedal?sustained.push(...vs):vs.forEach(v=>v.off())};
 }
 function clearSustain(){sustained.forEach(v=>v.off());sustained=[]}
-function noteDown(id,m){noteUp(id);held.set(id,hold([m],1))}
-function noteUp(id){const f=held.get(id);if(f){held.delete(id);f()}}
+function noteDown(id,m,vel=1){
+  noteUp(id);held.set(id,hold([m],vel));heldMidi.set(id,m);
+  if(T.on||chordHold||seqOn||S.tab==='ear')return;
+  const c=detect([...heldMidi.values()]);if(c)setCurrent(c);
+}
+function noteUp(id){const f=held.get(id);if(f){held.delete(id);heldMidi.delete(id);f()}}
 function chordDown(id,chord,padNo){
   if(!T.on)stopSequence();
   if(chordHold)chordHold.release();clearSustain();
   setCurrent(chord);
   const off=hold(chord.tones.map(t=>t.midi),.85),h={id,release(){off();if(chordHold===h)chordHold=null;markPad(0)}};
   chordHold=h;markPad(padNo||0);
+  if(padNo&&S.tab==='prog'&&isCustom()&&S.edit&&!T.on&&S.custom.length<16){
+    S.custom.push({d:padNo,type:chord.type,inv:chord.inv});renderView();save();
+  }
 }
 function chordUp(id){if(chordHold&&chordHold.id===id)chordHold.release()}
 function playOnce(chord,arp){sequence([chord],arp?2.4:1.7,arp)}
@@ -388,17 +464,19 @@ function sequence(chords,each=1.3,arp=false,step=.22){
 function stopSequence(){if(!seqOn)return;seqOn=false;silence()}
 function silence(){queue=[];voices.forEach(v=>v.kill());voices.clear();sustained=[];const ks=[...lit.keys()];lit.clear();ks.forEach(paintKey)}
 function stopAll(){
-  if(chordHold)chordHold.release();held.forEach(f=>f());held.clear();
+  if(chordHold)chordHold.release();held.forEach(f=>f());held.clear();heldMidi.clear();
   T.on=false;clearInterval(T.timer);seqOn=false;if(ctx)silence();markBar(-1);markPad(0);updatePlay();
 }
 
 /* ========== 自動伴奏 ========== */
 const T={on:false,timer:0,bar:0,tick:0,next:0};
-const barCount=()=>S.tab==='blues'?12:PROGS[S.prog][1].length;
+const barCount=()=>S.tab==='blues'?12:progList().length;
 const barChord=i=>S.tab==='blues'?bluesChord(i):progChord(i);
 function toggleTransport(){
   if(T.on){stopAll();return}
+  if(!barCount())return;
   stopAll();audio();Object.assign(T,{on:true,bar:0,tick:0,next:ctx.currentTime+.08});
+  if(S.countin){const b=60/S.bpm[S.tab];for(let i=0;i<4;i++)tock(T.next+i*b,i===0);T.next+=4*b}
   T.timer=setInterval(runTransport,25);runTransport();updatePlay();
 }
 function runTransport(){
@@ -414,8 +492,13 @@ function runTransport(){
     T.next+=d;if(++T.tick>=ticks){T.tick=0;T.bar=(T.bar+1)%barCount()}
   }
 }
+function tock(t,strong){
+  const o=ctx.createOscillator(),g=ctx.createGain();o.type='triangle';o.frequency.value=strong?1500:1000;
+  g.gain.setValueAtTime(.28,t);g.gain.exponentialRampToValueAtTime(.001,t+.06);o.connect(g);g.connect(master);track(o,t,.06);
+}
 function progTick(c,k,t,d){
-  if(k===0)bass(36+c.root.pc,t,d*7);
+  if(S.click&&k%2===0)tock(t,k===0);
+  if(k===0)bass(36+(c.bassPc??c.tones[0].midi%12),t,d*7);
   if(S.arp){const seq=[...c.tones,...c.tones.slice(1,-1).reverse()];schedule(seq[k%seq.length].midi,t,d*1.8,.8)}
   else if(k===0||k===4)c.tones.forEach(n=>schedule(n.midi,t,d*3.8,k?.6:.8));
 }
@@ -463,7 +546,7 @@ function paintKey(m){
 }
 const paintAll=()=>{for(let m=LO;m<=HI;m++)paintKey(m)};
 function setCurrent(c){
-  current=c;$('cname').textContent=c.name;
+  current=c;$('cname').textContent=c.name;$('heard').textContent=c.heard?'（辨識你彈的音）':'';
   $('cnotes').innerHTML=c.tones.map(t=>`<span class="chip r-${t.role}">${t.name}<small>${t.label}</small></span>`).join('');
   paintAll();
 }
@@ -485,8 +568,9 @@ function markBar(i,beat){
 function updatePlay(){const b=$('play');if(b)b.textContent=T.on?'■ 停止伴奏（空白鍵）':'▶ 開始播放（空白鍵）'}
 
 /* ========== 分頁 ========== */
-const TABS={learn:'和弦原理',lib:'和弦圖鑑',prog:'和弦進行',blues:'12 小節藍調'};
+const TABS={learn:'和弦原理',lib:'和弦圖鑑',prog:'和弦進行',blues:'12 小節藍調',ear:'聽力練習'};
 const seg=(act,val,cur,txt)=>`<button class="btn" data-act="${act}" data-v="${val}" aria-pressed="${String(cur)===String(val)}">${txt}</button>`;
+const tog=(k,txt)=>`<button class="btn" data-act="toggle" data-v="${k}" aria-pressed="${S[k]}">${txt}</button>`;
 const bpmRow=()=>`<label class="row"><span class="label">速度</span><input type="range" id="bpm" min="50" max="180" value="${S.bpm[S.tab]}"><span id="bpmv">${S.bpm[S.tab]} BPM</span></label>`;
 const barHtml=(i,sub)=>{const{d,chord}=barChord(i);return`<button class="bar" data-act="bar" data-v="${i}"><small>${sub(i,d)}</small><b>${chord.name}</b><small>${romanOf(d,chord.type)}</small><span class="beats"><i></i><i></i><i></i><i></i></span></button>`};
 
@@ -529,15 +613,17 @@ lib(){
     </section></div>`;
 },
 prog(){
-  const p=PROGS[S.prog];
+  const custom=isCustom(),p=custom?['自訂',S.custom]:PROGS[S.prog],desc=custom?(S.edit?'按數字鍵或下方和弦鍵，就會依序加入，最多 16 個。可以先切換七、九、sus 等變化或轉位。':'編輯已關閉，現在按和弦鍵只會彈奏。'):p[2];
   return`<section><h2>為什麼歌會「想回家」</h2>
     <p>I 是家，IV 鋪陳，V 拉開張力，特別容易推回 I。vi 是關係小調的主和弦，常用來轉換情緒。</p>
-    <div class="row">${PROGS.map((x,i)=>seg('prog',i,S.prog,x[0])).join('')}</div>
-    <p style="margin:.8rem 0 0">${p[2]}</p>
+    <div class="row">${PROGS.map((x,i)=>seg('prog',i,S.prog,x[0])).join('')}${seg('prog',PROGS.length,S.prog,'自訂')}</div>
+    <p style="margin:.8rem 0 0">${desc}</p>
+    ${custom?`<div class="row transport"><button class="btn" data-act="edit" aria-pressed="${S.edit}">編輯中</button><button class="btn" data-act="undo">刪除最後一個</button><button class="btn" data-act="clear">全部清空</button></div>`:''}
     <div class="row transport"><button class="btn primary" id="play" data-act="play"></button>${bpmRow()}
-    ${`<button class="btn" data-act="seven" aria-pressed="${S.seven}">改用七和弦</button><button class="btn" data-act="arp" aria-pressed="${S.arp}">分解和弦</button>`}</div>
-    <div class="bars">${p[1].map((_,i)=>barHtml(i,(i,d)=>FUNC[d-1])).join('')}</div>
-    <p class="seg-note" style="margin-top:.8rem">也可以自己彈：依序按數字鍵 ${p[1].map(d=>`<kbd>${d}</kbd>`).join(' ')}</p></section>`;
+    ${custom?'':tog('seven','改用七和弦')}${tog('arp','分解和弦')}${tog('smooth','平滑連接')}${tog('click','節拍器')}${tog('countin','預備拍')}</div>
+    ${p[1].length?`<div class="bars">${p[1].map((_,i)=>barHtml(i,(i,d)=>FUNC[d-1])).join('')}</div>`:'<p class="empty">還沒有和弦。試試看按 1、6、4、5。</p>'}
+    ${custom?'':`<p class="seg-note" style="margin-top:.8rem">也可以自己彈：依序按數字鍵 ${p[1].map(d=>`<kbd>${d}</kbd>`).join(' ')}</p>`}
+    ${S.smooth?'<p class="seg-note">平滑連接會選離前一個和弦最近的轉位，手的移動最少。貝斯仍彈原本的低音，所以和弦名稱不變。</p>':''}</section>`;
 },
 blues(){
   const r=key(),names=[[1,0],[3,3],[4,5],[5,6],[5,7],[7,10]].map(([d,s])=>spell(r,d,s));
@@ -547,21 +633,83 @@ blues(){
     <div class="row">${seg('blues','basic',S.blues,'基本版')}${seg('blues','quick',S.blues,'Quick Change')}${seg('blues','minor',S.blues,'小調藍調')}
     <span class="label" style="margin-left:.8rem">調味</span>${seg('spice','7',S.spice,'七和弦')}${seg('spice','9',S.spice,'九和弦')}${seg('spice','s9',S.spice,'V 級用 7♯9')}</div>
     <div class="row transport"><button class="btn primary" id="play" data-act="play"></button>${bpmRow()}
-    <span class="label">伴奏</span>${[['chord','和弦'],['bass','貝斯'],['drum','鼓']].map(([k,n])=>`<button class="btn" data-act="part" data-v="${k}" aria-pressed="${S.parts[k]}">${n}</button>`).join('')}</div>
+    <span class="label">伴奏</span>${[['chord','和弦'],['bass','貝斯'],['drum','鼓']].map(([k,n])=>`<button class="btn" data-act="part" data-v="${k}" aria-pressed="${S.parts[k]}">${n}</button>`).join('')}${tog('countin','預備拍')}</div>
     <div class="bars">${Array.from({length:12},(_,i)=>barHtml(i,i=>`第 ${i+1} 小節${i===1&&S.blues==='quick'?'・Quick Change':i>=10?'・Turnaround':''}`)).join('')}</div></section>
     <section><h2>跟著伴奏即興</h2>
     <p>琴鍵上有藍色菱形的是 ${r.name} 藍調音階，從這些音開始即興最不容易出錯。想自己彈和弦，就關掉伴奏的「和弦」，用 <kbd>1</kbd> <kbd>4</kbd> <kbd>5</kbd>。</p>
     <div class="maplist">${map.join('')}</div></section>`;
+},
+ear(){
+  const m=EAR[S.earMode],opts=m.levels[S.earLevel],q=E.q,done=q&&E.pick!=null;
+  let n=0,ok=0;const rows=opts.map(o=>{const[a,b]=S.stats[statKey(o)]||[0,0];n+=a;ok+=b;return`<tr><td>${m.label(o)}</td><td>${a?`${b} / ${a}`:'—'}</td><td>${a?Math.round(b/a*100)+'%':'—'}</td></tr>`}).join('');
+  const res=!q?'先播放題目，再選答案。':!done?m.ask:E.pick===q.ans?`<b>答對了。</b>${m.why(q.ans)}`:`<b>答案是 ${m.label(q.ans)}。</b>${m.why(q.ans)} 按其他選項可以聽聽差別。`;
+  return`<section><h2>聽力練習</h2>
+    <div class="row">${Object.keys(EAR).map(k=>seg('earmode',k,S.earMode,EAR[k].name)).join('')}
+    <span class="label" style="margin-left:.8rem">難度</span>${['初級','中級','高級'].map((t,i)=>seg('earlevel',i,S.earLevel,t)).join('')}</div>
+    <div class="row transport"><button class="btn primary" data-act="earplay">▶ ${q?'再聽一次':'播放題目'}（空白鍵）</button>
+    ${q&&S.earMode==='quality'?'<button class="btn" data-act="eararp">分解聽</button>':''}
+    ${done?'<button class="btn primary" data-act="earnext">下一題（Enter）</button>':''}</div>
+    <div class="opts">${opts.map((o,i)=>`<button class="opt ${done?(o===q.ans?'right':o===E.pick?'wrong':''):''}" data-act="earpick" data-v="${i}"><b>${m.label(o)}</b><small><kbd>${i+1}</kbd> ${m.hint(o)}</small></button>`).join('')}</div>
+    <p class="result" role="status">${res}</p></section>
+    <section><h3>答對率　${n?`${ok} / ${n}（${Math.round(ok/n*100)}%）`:'還沒有紀錄'}　連對 ${E.streak} 題</h3>
+    <table style="max-width:28rem"><tr><th>選項</th><th>答對</th><th>比率</th></tr>${rows}</table>
+    ${n?'<button class="btn" data-act="earreset">清除這一組的紀錄</button>':''}</section>`;
 }};
+
+/* ========== 聽力練習 ========== */
+const IV={1:[2,'小二度'],2:[2,'大二度'],3:[3,'小三度'],4:[3,'大三度'],5:[4,'純四度'],6:[5,'減五度（三全音）'],7:[5,'純五度'],10:[7,'小七度'],11:[7,'大七度'],12:[8,'純八度']};
+const EAR={
+  quality:{name:'和弦性質',ask:'這是哪一種和弦？',levels:[['maj','min'],['maj','min','aug','dim'],['maj7','7','m7','m7b5','dim7']],
+    label:t=>TYPES[t][1],hint:t=>TYPES[t][4].split('；')[0],why:t=>` 結構是 ${TYPES[t][3].map(x=>degLabel(...x)).join(' – ')}。`},
+  interval:{name:'音程',ask:'兩個音相距多遠？',levels:[[3,4,7],[3,4,5,7,12],[1,3,4,6,7,10,11]],
+    label:n=>IV[n][1],hint:n=>n+' 個半音',why:n=>` 兩個音相差 ${n} 個半音。`},
+  degree:{name:'和弦級數',ask:'先聽到的是 I 級（家），第二個和弦是幾級？',levels:[[1,4,5],[1,4,5,6],[1,2,3,4,5,6]],
+    label:d=>romanOf(d,DIA[d-1])+' 級',hint:d=>FUNC[d-1],why:d=>` 在 ${key().name} 大調是 ${makeChord(scaleNote(d),DIA[d-1]).name}。`}
+};
+const E={q:null,pick:null,streak:0};
+const statKey=o=>S.earMode+S.earLevel+':'+o;
+// 同一個題目換成另一個選項時的聲音，用來比較
+function earChord(o){
+  if(S.earMode==='quality')return makeChord(E.q.root,o);
+  if(S.earMode==='degree')return makeChord(scaleNote(o),DIA[o-1]);
+  const root=E.q.root;return{root,type:null,inv:0,name:IV[o][1],tones:buildTones(root,[[1,0],[IV[o][0],o]])};
+}
+const earBlank=()=>setCurrent({name:'？',tones:[]});
+function earPlay(o,show,arp){
+  stopAll();audio();seqOn=true;const t0=ctx.currentTime+.05,c=earChord(o);
+  if(show)setCurrent(c);else earBlank();
+  const p=(m,t,d)=>show?schedule(m,t0+t,d,.85):voice(m,t0+t,.85).off(t0+t+d),ms=c.tones.map(x=>x.midi);
+  if(S.earMode==='interval'){p(ms[0],0,.65);p(ms[1],.7,.65);ms.forEach(m=>p(m,1.4,1.3))}
+  else if(S.earMode==='degree'){makeChord(key(),'maj').tones.forEach(x=>voice(x.midi,t0,.8).off(t0+.95));ms.forEach(m=>p(m,1.1,1.6))}
+  else ms.forEach((m,i)=>p(m,arp?i*.35:0,arp?2.2-i*.35:1.8));
+}
+function earNew(){
+  const o=EAR[S.earMode].levels[S.earLevel],last=E.q;let q;
+  do q={ans:o[Math.random()*o.length|0],root:parseKey(KEYS[Math.random()*12|0])};
+  while(last&&q.ans===last.ans&&(S.earMode==='degree'||q.root.pc===last.root.pc));
+  E.q=q;E.pick=null;renderView();earPlay(q.ans,false);
+}
+const earAgain=arp=>E.q?earPlay(E.q.ans,E.pick!=null,arp):earNew();
+function earPick(i){
+  const o=EAR[S.earMode].levels[S.earLevel][i];if(o==null)return;
+  if(!E.q){earNew();return}
+  if(E.pick==null){
+    E.pick=o;const ok=o===E.q.ans,k=statKey(E.q.ans),[a,b]=S.stats[k]||[0,0];
+    S.stats[k]=[a+1,b+ok];E.streak=ok?E.streak+1:0;save();renderView();earPlay(E.q.ans,true);
+  }else earPlay(o,true);
+}
+function earReset(){stopAll();E.q=E.pick=null;E.streak=0}
 function render(){
   $('nav').innerHTML=Object.keys(TABS).map(t=>`<button data-tab="${t}" ${t===S.tab?'aria-current="page"':''}>${TABS[t]}</button>`).join('');
-  $('view').innerHTML=VIEWS[S.tab]();$('key').value=S.key;updatePlay();renderPads();paintAll();
+  document.body.classList.toggle('ear',S.tab==='ear');
+  renderView();$('key').value=S.key;renderPads();paintAll();save();
 }
-function tabChord(){return S.tab==='learn'?stackChord():S.tab==='lib'?makeChord(key(),S.type,S.inv):barChord(0).chord}
-function refresh(play){render();if(T.on)return;const c=tabChord();play?playOnce(c):setCurrent(c)}
+function renderView(){$('view').innerHTML=VIEWS[S.tab]();updatePlay()}
+function tabChord(){return S.tab==='learn'?stackChord():S.tab==='lib'?makeChord(key(),S.type,S.inv):barCount()?barChord(0).chord:makeChord(key(),'maj')}
+function refresh(play){render();if(T.on)return;if(S.tab==='ear'){E.q&&E.pick!=null?setCurrent(earChord(E.q.ans)):earBlank();return}const c=tabChord();play?playOnce(c):setCurrent(c)}
 
 /* ========== 操作 ========== */
-function setKey(i){S.key=(i+12)%12;refresh(S.tab==='lib')}
+function setKey(i){S.key=(i+12)%12;if(S.tab==='ear'&&S.earMode==='degree')earReset();refresh(S.tab==='lib')}
 function setInv(i){S.inv=(i+4)%4;if(S.tab==='lib'){S.inv=Math.min(S.inv,maxInv(S.type));refresh(true)}else renderPads()}
 function setMod(m){S.mod=S.mod===m?'':m;renderPads()}
 const ACT={
@@ -574,7 +722,12 @@ const ACT={
   root(v){setKey(+v)}, type(v){S.type=v;S.inv=Math.min(S.inv,maxInv(v));refresh(true)}, setinv(v){setInv(+v)},
   libplay(){playOnce(tabChord())}, libarp(){playOnce(tabChord(),true)},
   compare(){sequence(['maj','min','aug','dim'].map(t=>makeChord(key(),t)),1.5)},
-  prog(v){S.prog=+v;T.bar=0;T.tick=0;refresh()}, seven(){S.seven=!S.seven;refresh()}, arp(){S.arp=!S.arp;refresh()},
+  prog(v){S.prog=+v;if(!barCount())stopAll();T.bar=0;T.tick=0;refresh()}, toggle(v){S[v]=!S[v];refresh()},
+  edit(){S.edit=!S.edit;refresh()}, undo(){stopAll();S.custom.pop();refresh()}, clear(){stopAll();S.custom=[];refresh()},
+  earmode(v){earReset();S.earMode=v;refresh()}, earlevel(v){earReset();S.earLevel=+v;refresh()},
+  earplay(){earAgain()}, eararp(){earAgain(true)}, earnext:earNew, earpick(v){earPick(+v)},
+  earreset(){for(const o of EAR[S.earMode].levels[S.earLevel])delete S.stats[statKey(o)];E.streak=0;refresh()},
+  midi:connectMidi,
   bar(v){if(!T.on)playOnce(barChord(+v).chord);else{T.bar=+v;T.tick=0}},
   play:toggleTransport,
   blues(v){S.blues=v;refresh()}, spice(v){S.spice=v;refresh()}, part(v){S.parts[v]=!S.parts[v];refresh()}
@@ -582,7 +735,7 @@ const ACT={
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   const byKey=e.detail===0;
-  if(b.dataset.tab){stopAll();S.tab=b.dataset.tab;refresh();document.querySelector('main').scrollTop=0}
+  if(b.dataset.tab){earReset();S.tab=b.dataset.tab;refresh();document.querySelector('main').scrollTop=0}
   else if(b.dataset.mod)setMod(b.dataset.mod);
   else if(b.dataset.pad){if(byKey)playOnce(padChord(+b.dataset.pad))}
   else if(b.dataset.act)ACT[b.dataset.act](b.dataset.v);
@@ -601,7 +754,7 @@ document.addEventListener('change',e=>{
   if(t.id==='key')setKey(+t.value);
   if(t.id==='inst')S.inst=t.value;
   if(t.id==='sus'){S.sustain=t.checked;if(!t.checked)clearSustain()}
-  t.blur();
+  save();t.blur();
 });
 const MODKEY={KeyZ:'7',KeyX:'9',KeyC:'sus2',KeyV:'sus4',KeyB:'add9'};
 // 用 e.code（實體鍵位），所以注音輸入法開著也能彈
@@ -609,22 +762,47 @@ document.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey||e.target.matches('select,input'))return;
   const c=e.code,num=/^(?:Digit|Numpad)([1-7])$/.exec(c);
   if(c==='Space'){if(e.target.closest('button'))return;e.preventDefault();if(e.repeat)return;
-    if(S.tab==='prog'||S.tab==='blues')toggleTransport();else playOnce(tabChord());return}
+    if(S.tab==='prog'||S.tab==='blues')toggleTransport();else if(S.tab==='ear')earAgain();else playOnce(tabChord());return}
+  if(c==='Enter'&&S.tab==='ear'&&!e.target.closest('button')&&!e.repeat){if(!E.q||E.pick!=null)earNew();return}
   const arrow={ArrowUp:()=>setInv(S.tab==='lib'?Math.min(S.inv+1,maxInv(S.type)):S.inv+1),ArrowDown:()=>setInv(S.tab==='lib'?Math.max(S.inv-1,0):S.inv-1),ArrowLeft:()=>setKey(S.key-1),ArrowRight:()=>setKey(S.key+1)}[c];
   if(!arrow&&!num&&!(c in NOTEKEY)&&!(c in MODKEY)&&c!=='KeyN')return;
   e.preventDefault();if(e.repeat)return;
   if(arrow)arrow();
+  else if(num&&S.tab==='ear')earPick(+num[1]-1);
   else if(num)chordDown(c,padChord(+num[1]),+num[1]);
   else if(c in NOTEKEY)noteDown(c,NOTEKEY[c]);
   else if(c in MODKEY)setMod(MODKEY[c]);
   else ACT.flip();
 });
 document.addEventListener('keyup',e=>{noteUp(e.code);chordUp(e.code)});
-addEventListener('blur',()=>{held.forEach(f=>f());held.clear();if(chordHold)chordHold.release()});
+addEventListener('blur',()=>{held.forEach(f=>f());held.clear();heldMidi.clear();if(chordHold)chordHold.release()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAll()});
 
+/* ========== MIDI 鍵盤 ========== */
+let midiAccess=null;
+if(navigator.requestMIDIAccess)$('midi').hidden=false;
+async function connectMidi(){
+  audio();
+  try{midiAccess=midiAccess||await navigator.requestMIDIAccess()}
+  catch(e){$('midi').textContent='MIDI 未獲允許';return}
+  midiAccess.onstatechange=bindMidi;bindMidi();
+}
+function bindMidi(){
+  const on=[...midiAccess.inputs.values()].filter(i=>i.state==='connected');
+  on.forEach(i=>i.onmidimessage=e=>onMidi(e.data));
+  $('midi').textContent=on.length?'MIDI：'+on.map(i=>i.name||'鍵盤').join('、'):'找不到 MIDI 鍵盤';
+}
+function onMidi([st,a,b]){
+  const cmd=st&0xf0,id='m'+(st&15)+'-'+a;
+  if(cmd===0x90&&b)noteDown(id,a,.25+b/127*.95);
+  else if(cmd===0x80||cmd===0x90)noteUp(id);
+  else if(cmd===0xb0&&a===64){pedal=b>=64;if(!pedal&&!S.sustain)clearSustain()}
+}
+
 $('key').innerHTML=KEYS.map((k,i)=>`<option value="${i}">${k}</option>`).join('');
+load();$('inst').value=S.inst;$('sus').checked=S.sustain;
 buildPiano();refresh();
+addEventListener('pagehide',save);
 </script>
 </body>
 </html>
